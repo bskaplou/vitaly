@@ -78,10 +78,13 @@ pub fn run(api: &HidApi, device: &DeviceInfo, cmd: &CommandRgb) -> Result<()> {
         println!("RGB settings updated...");
     }
     if cmd.persist {
-        protocol::persist_rgb(&dev)?;
+        protocol::persist_rgb(&dev, &rgb_info)?;
         println!("RGB settings persisted...");
     }
     if let Some(command) = &cmd.direct {
+        if rgb_info.version == 0 {
+            anyhow::bail!("direct led control needs VialRGB, not supported by this keyboard");
+        }
         protocol::set_leds_direct(&dev, command, rgb_info.max_brightness)?;
     }
     Ok(())
