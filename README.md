@@ -387,7 +387,7 @@ Layer: 2
 Flag --options/-o allows to override layout options for the dump. Format is `group,variant;group,variant`.
 
 For keyboards with vial protocol support vitaly downloads vial.json file straight from the keyboard.
-For via-only keyboards vitaly will try to download keyboard specification from https://github.com/the-via/keyboards/tree/master/src.
+For via-only keyboards vitaly will try to download keyboard specification from https://github.com/the-via/keyboards, from the `v3` directory for firmware with VIA protocol version 12 or later and from `src` for older firmware. If the matching directory has no specification for the keyboard the other one is used.
 If specification of via-only keyboard not published on the-via/keyboards or it doesn't match your firmware repository specification file can be passed with -m option.
 
 
