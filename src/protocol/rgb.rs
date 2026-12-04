@@ -62,6 +62,54 @@ fn via_channel_name(channel: u8) -> &'static str {
     }
 }
 
+// Effect list of VIA's stock rgblight menu, index is the effect id.
+// The firmware can't report which of them are compiled in.
+const VIA_RGBLIGHT_EFFECTS: [&str; 43] = [
+    "All Off",
+    "Solid Color",
+    "Breathing 1",
+    "Breathing 2",
+    "Breathing 3",
+    "Breathing 4",
+    "Rainbow Mood 1",
+    "Rainbow Mood 2",
+    "Rainbow Mood 3",
+    "Rainbow Swirl 1",
+    "Rainbow Swirl 2",
+    "Rainbow Swirl 3",
+    "Rainbow Swirl 4",
+    "Rainbow Swirl 5",
+    "Rainbow Swirl 6",
+    "Snake 1",
+    "Snake 2",
+    "Snake 3",
+    "Snake 4",
+    "Snake 5",
+    "Snake 6",
+    "Knight 1",
+    "Knight 2",
+    "Knight 3",
+    "Christmas",
+    "Gradient 1",
+    "Gradient 2",
+    "Gradient 3",
+    "Gradient 4",
+    "Gradient 5",
+    "Gradient 6",
+    "Gradient 7",
+    "Gradient 8",
+    "Gradient 9",
+    "Gradient 10",
+    "RGB Test",
+    "Alternating",
+    "Twinkle 1",
+    "Twinkle 2",
+    "Twinkle 3",
+    "Twinkle 4",
+    "Twinkle 5",
+    "Twinkle 6",
+];
+
 fn via_get_value(device: &HidDevice, channel: u8, value_id: u8) -> Result<Option<[u8; 2]>> {
     let data = send_recv(device, &[CMD_VIA_LIGHTING_GET_VALUE, channel, value_id])?;
     if data[0] == VIA_UNHANDLED {
@@ -137,11 +185,23 @@ impl RGBInfo {
     }
 
     pub fn dump_supported_effects(&self) {
-        if self.via_channel.is_some() {
-            println!(
-                "supported_effects: unknown, VIA firmware doesn't report them (0 = off, 1 = solid color, others are firmware specific)"
-            );
-            return;
+        match self.via_channel {
+            Some(VIA_CHANNEL_RGBLIGHT) => {
+                println!(
+                    "supported_effects (VIA rgblight list, firmware may not include all of them):"
+                );
+                for (id, name) in VIA_RGBLIGHT_EFFECTS.iter().enumerate() {
+                    println!("{}) {}", id, name);
+                }
+                return;
+            }
+            Some(_) => {
+                println!(
+                    "supported_effects: unknown, VIA firmware doesn't report them (0 = off, 1 = solid color, others are firmware specific)"
+                );
+                return;
+            }
+            None => {}
         }
         println!("supported_effects:");
         for effect in &self.effects {
@@ -176,9 +236,14 @@ impl fmt::Display for RGBInfo {
             )?;
         }
         writeln!(f, "current settings:")?;
-        if self.via_channel.is_some() {
-            // VIA effect ids are firmware specific, VialRGB names don't apply
-            writeln!(f, "	effect: {}", self.effect)?;
+        if let Some(channel) = self.via_channel {
+            // VialRGB names don't apply to VIA effect ids
+            match VIA_RGBLIGHT_EFFECTS.get(self.effect as usize) {
+                Some(name) if channel == VIA_CHANNEL_RGBLIGHT => {
+                    writeln!(f, "\teffect: {} - {}", self.effect, name)?
+                }
+                _ => writeln!(f, "\teffect: {}", self.effect)?,
+            }
         } else if let Ok(name) = RGBInfo::effect_name(self.effect) {
             writeln!(f, "\teffect: {} - {}", self.effect, name)?;
         };
