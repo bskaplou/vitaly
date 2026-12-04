@@ -44,6 +44,11 @@ pub use crate::protocol::qmk_settings::{
 mod rgb;
 pub use crate::protocol::rgb::{load_rgb_info, persist_rgb, set_leds_direct, set_rgb_mode};
 
+mod rgblight;
+pub use crate::protocol::rgblight::{
+    RgblightInfo, load_rgblight_info, persist_rgblight, set_rgblight,
+};
+
 mod layout;
 pub use crate::protocol::layout::{LayoutOptions, load_layout_options, set_layout_options};
 
@@ -118,12 +123,6 @@ pub const VIALRGB_SET_MODE: u8 = 0x41;
 pub const VIALRGB_GET_SUPPORTED: u8 = 0x42;
 pub const VIALRGB_GET_NUMBER_LEDS: u8 = 0x43;
 pub const VIALRGB_DIRECT_FASTSET: u8 = 0x42;
-/*
-const QMK_RGBLIGHT_BRIGHTNESS: u8 = 0x80;
-const QMK_RGBLIGHT_EFFECT: u8 = 0x81;
-const QMK_RGBLIGHT_EFFECT_SPEED: u8 = 0x82;
-const QMK_RGBLIGHT_COLOR: u8 = 0x83;
-*/
 
 const BUFFER_FETCH_CHUNK: u8 = 28;
 

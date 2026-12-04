@@ -158,11 +158,23 @@ pub fn load_rgb_info(device: &HidDevice) -> Result<RGBInfo> {
 
     match send_recv(device, &[CMD_VIA_LIGHTING_GET_VALUE, VIALRGB_GET_INFO]) {
         Ok(data) => {
-            if data[0] != VIA_UNHANDLED {
-                version = (data[2] as u16) + ((data[3] as u16) << 8);
+            // Firmware without VialRGB (e.g. plain QMK rgblight) may echo the
+            // request back instead of flagging it unhandled, so also require a
+            // known VialRGB protocol version before trusting the reply.
+            if data[0] != VIA_UNHANDLED && data[2] == 1 && data[3] == 0 {
+                version = 1;
                 max_brightness = data[4];
                 let mut effect: u16 = 0;
+                // Effect ids are u16 and fetched 15 per page; bound the loop so
+                // a misbehaving firmware cannot make us spin forever.
+                let mut pages = 0;
                 'top: loop {
+                    pages += 1;
+                    if pages > 0xFFFF / 15 + 1 {
+                        return Err(anyhow!(
+                            "VialRGB effect list never terminated, firmware reply looks invalid"
+                        ));
+                    }
                     let e2 = (effect >> 8 & 0xFF) as u8;
                     let e1 = (effect & 0xFF) as u8;
 
