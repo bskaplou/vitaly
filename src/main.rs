@@ -118,7 +118,7 @@ struct CommandKeyOverrides {
     #[argh(option, short = 'n')]
     number: Option<u8>,
 
-    /// value expression in format trigger=KC_1; replacement=KC_2; layers=1|2|3; trigger_mods=LS|RS; negative_mod_mask=LC|RC; suppressed_mods =LGUI|RGUI; options=ko_enabled|ko_option_activation_trigger_down
+    /// value expression in format trigger=KC_1; replacement=KC_2; layers=1|2|3 (default: all); trigger_mods=LS|RS; negative_mod_mask=LC|RC; suppressed_mods =LGUI|RGUI; options=ko_enabled|ko_option_activation_trigger_down
     #[argh(option, short = 'v')]
     value: Option<String>,
 }
