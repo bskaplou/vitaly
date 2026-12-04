@@ -13,29 +13,54 @@ use thiserror::Error;
 #[error("{0}")]
 pub struct CommandError(pub String);
 
-fn load_via_meta_ref(vendor_id: u16, product_id: u16) -> Result<Option<String>> {
-    let link_head = "https://raw.githubusercontent.com/the-via/keyboards/refs/heads/master/src/";
-    let via_meta_json = include_str!("via_meta_refs.json");
-    let vial_meta: Value = serde_json::from_str(via_meta_json)?;
+const VIA_KEYBOARDS_URL: &str =
+    "https://raw.githubusercontent.com/the-via/keyboards/refs/heads/master/";
+// First VIA protocol version described by the definitions in the v3 directory
+const VIA_PROTOCOL_V3: u8 = 12;
+
+fn lookup_via_meta_ref(
+    refs_json: &str,
+    dir: &str,
+    vendor_id: u16,
+    product_id: u16,
+) -> Result<Option<String>> {
+    let refs: Value = serde_json::from_str(refs_json)?;
     let key = format!("{:#06x}_{:#06x}", vendor_id, product_id);
-    if let Some(path) = vial_meta
+    match refs
         .as_object()
         .ok_or(anyhow!("bad meta-dict file"))?
         .get(&key)
     {
-        let result = format!(
-            "{link_head}{}",
+        Some(path) => Ok(Some(format!(
+            "{VIA_KEYBOARDS_URL}{dir}/{}",
             path.as_str().ok_or(anyhow!("bad meta-dict format"))?
-        );
-        Ok(Some(result.to_string()))
-    } else {
-        Ok(None)
+        ))),
+        None => Ok(None),
     }
 }
 
-fn load_via_meta(dev: &HidDevice) -> Result<String> {
+/// the-via/keyboards holds two sets of definitions: src for protocol versions
+/// before 12 and v3 for the later ones. Prefer the set matching the firmware,
+/// fall back to the other one since layout and matrix are described the same way.
+fn load_via_meta_ref(vendor_id: u16, product_id: u16, via_version: u8) -> Result<Option<String>> {
+    let v2 = ("src", include_str!("via_meta_refs.json"));
+    let v3 = ("v3", include_str!("via_v3_meta_refs.json"));
+    let order = if via_version >= VIA_PROTOCOL_V3 {
+        [v3, v2]
+    } else {
+        [v2, v3]
+    };
+    for (dir, refs_json) in order {
+        if let Some(url) = lookup_via_meta_ref(refs_json, dir, vendor_id, product_id)? {
+            return Ok(Some(url));
+        }
+    }
+    Ok(None)
+}
+
+fn load_via_meta(dev: &HidDevice, via_version: u8) -> Result<String> {
     let di = dev.get_device_info()?;
-    let url = load_via_meta_ref(di.vendor_id(), di.product_id())?;
+    let url = load_via_meta_ref(di.vendor_id(), di.product_id(), via_version)?;
     if let Some(url) = url {
         println!("Using default keyboard specification file {}", url);
         let meta_str = ureq::get(url).call()?.body_mut().read_to_string()?;
@@ -60,7 +85,7 @@ pub fn load_meta(
         }
         None => {
             if capabilities.vial_version == 0 {
-                let meta_str = load_via_meta(dev)?;
+                let meta_str = load_via_meta(dev, capabilities.via_version)?;
                 let meta: Value = serde_json::from_str(&meta_str)?;
                 Ok(meta)
             } else {
@@ -179,4 +204,40 @@ pub fn render_layer(
     }
     println!();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // 0x4d4c/0x6505 (Mechlovin Zed65 Rev1) is only published in v3,
+    // 0x4d4c/0x6500 (Mechlovin Hannah65) in both sets.
+
+    #[test]
+    fn v3_only_keyboard_is_found() {
+        let url = load_via_meta_ref(0x4d4c, 0x6505, 12).unwrap().unwrap();
+        assert!(
+            url.ends_with("/v3/mechlovin/zed65/zed65-rev1.json"),
+            "{url}"
+        );
+    }
+
+    #[test]
+    fn definition_set_follows_protocol_version() {
+        let v3 = load_via_meta_ref(0x4d4c, 0x6500, 12).unwrap().unwrap();
+        assert!(v3.contains("/master/v3/"), "{v3}");
+        let v2 = load_via_meta_ref(0x4d4c, 0x6500, 9).unwrap().unwrap();
+        assert!(v2.contains("/master/src/"), "{v2}");
+    }
+
+    #[test]
+    fn old_firmware_falls_back_to_v3_definition() {
+        let url = load_via_meta_ref(0x4d4c, 0x6505, 9).unwrap().unwrap();
+        assert!(url.contains("/master/v3/"), "{url}");
+    }
+
+    #[test]
+    fn unknown_keyboard_has_no_definition() {
+        assert!(load_via_meta_ref(0x0001, 0x0001, 12).unwrap().is_none());
+    }
 }
