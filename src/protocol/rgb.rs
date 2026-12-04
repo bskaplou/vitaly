@@ -118,7 +118,7 @@ impl fmt::Display for RGBInfo {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> Result<(), std::fmt::Error> {
         writeln!(
             f,
-            "RGB verions: {}, leds_count: {}, max_brightness: {}",
+            "RGB version: {}, leds_count: {}, max_brightness: {}",
             self.version, self.leds_count, self.max_brightness
         )?;
         writeln!(f, "current settings:")?;

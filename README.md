@@ -764,7 +764,7 @@ Product name: "Corne v4" id: 4,
 Manufacturer name: "foostan", id: 18003,
 Release: 1040, Serial: "vial:f64c2b3c", Path: "DevSrvsID:4294972286"
 
-RGB verions: 1, max_brightness: 120
+RGB version: 1, max_brightness: 120
 supported_effects:
 	0) Disable
 	1) Direct Control
@@ -826,7 +826,7 @@ Product name: "Corne v4" id: 4,
 Manufacturer name: "foostan", id: 18003,
 Release: 1040, Serial: "vial:f64c2b3c", Path: "DevSrvsID:4294972286"
 
-RGB verions: 1, max_brightness: 120
+RGB version: 1, max_brightness: 120
 ...
 current settings:
 	effect: 25 - Jellybean Raindrops
@@ -844,7 +844,7 @@ Product name: "Corne v4" id: 4,
 Manufacturer name: "foostan", id: 18003,
 Release: 1040, Serial: "vial:f64c2b3c", Path: "DevSrvsID:4294972286"
 
-RGB verions: 1, max_brightness: 120
+RGB version: 1, max_brightness: 120
 ...
 
 current settings:
@@ -886,7 +886,7 @@ Product name: "Corne v4" id: 4,
 Manufacturer name: "foostan", id: 18003,
 Release: 1040, Serial: "vial:f64c2b3c", Path: "DevSrvsID:4294972286"
 
-RGB verions: 1, max_brightness: 120
+RGB version: 1, max_brightness: 120
 ...
 current settings:
 	effect: 33 - Solid Reactive Wide
@@ -904,7 +904,7 @@ Product name: "Corne v4" id: 4,
 Manufacturer name: "foostan", id: 18003,
 Release: 1040, Serial: "vial:f64c2b3c", Path: "DevSrvsID:4294972286"
 
-RGB verions: 1, max_brightness: 120
+RGB version: 1, max_brightness: 120
 ...
 current settings:
 	effect: 33 - Solid Reactive Wide
