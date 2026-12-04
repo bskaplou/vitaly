@@ -756,6 +756,10 @@ Saving altrepeat 0) EMPTY
 
 RGB subcommand allows to control RGB effects.
 
+Keyboards with VialRGB report their effects themselves.
+Via-only keyboards can't, for them effect names of `-l` and `-i` are taken from the keyboard specification (downloaded from https://github.com/the-via/keyboards or passed with -m option).
+Without specification a generic list is shown for rgblight keyboards, other options keep working either way.
+
 Show info on abilities and current settings
 
 ```

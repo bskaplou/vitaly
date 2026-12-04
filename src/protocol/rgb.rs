@@ -10,6 +10,7 @@ use crate::protocol::{
     VIALRGB_GET_NUMBER_LEDS, VIALRGB_GET_SUPPORTED, VIALRGB_SET_MODE, send_recv,
 };
 use hidapi::HidDevice;
+use serde_json::Value;
 
 pub fn rgb_to_hsv(color: &str, max_brightness: u8) -> Result<(u8, u8, u8)> {
     let rgb: Srgb<u8> = color.parse()?;
@@ -44,6 +45,10 @@ pub struct RGBInfo {
     pub leds_count: u16,
     /// VIA v3 lighting channel, used when the firmware has no VialRGB support
     pub via_channel: Option<u8>,
+    /// VIA effect ids and names, empty when unknown
+    pub via_effects: Vec<(u16, String)>,
+    /// true when via_effects comes from the keyboard specification rather than a built-in guess
+    pub via_effects_from_spec: bool,
 }
 
 // VIA v3 custom value channels and their value ids (same ids for rgblight and rgb_matrix)
@@ -62,8 +67,8 @@ fn via_channel_name(channel: u8) -> &'static str {
     }
 }
 
-// Effect list of VIA's stock rgblight menu, index is the effect id.
-// The firmware can't report which of them are compiled in.
+// Effect list of VIA's stock rgblight menus (qmk_rgblight, qmk_backlight_rgblight),
+// index is the effect id. The firmware can't report which of them are compiled in.
 const VIA_RGBLIGHT_EFFECTS: [&str; 43] = [
     "All Off",
     "Solid Color",
@@ -109,6 +114,117 @@ const VIA_RGBLIGHT_EFFECTS: [&str; 43] = [
     "Twinkle 5",
     "Twinkle 6",
 ];
+
+// Effect list of VIA's stock qmk_rgb_matrix menu, index is the effect id
+const VIA_RGB_MATRIX_EFFECTS: [&str; 45] = [
+    "All Off",
+    "Solid Color",
+    "Alphas Mods",
+    "Gradient Up/Down",
+    "Gradient Left/Right",
+    "Breathing",
+    "Band Sat.",
+    "Band Val.",
+    "Pinwheel Sat.",
+    "Pinwheel Val.",
+    "Spiral Sat.",
+    "Spiral Val.",
+    "Cycle All",
+    "Cycle Left/Right",
+    "Cycle Up/Down",
+    "Rainbow Moving Chevron",
+    "Cycle Out/In",
+    "Cycle Out/In Dual",
+    "Cycle Pinwheel",
+    "Cycle Spiral",
+    "Dual Beacon",
+    "Rainbow Beacon",
+    "Rainbow Pinwheels",
+    "Raindrops",
+    "Jellybean Raindrops",
+    "Hue Breathing",
+    "Hue Pendulum",
+    "Hue Wave",
+    "Pixel Rain",
+    "Pixel Flow",
+    "Pixel Fractal",
+    "Typing Heatmap",
+    "Digital Rain",
+    "Solid Reactive Simple",
+    "Solid Reactive",
+    "Solid Reactive Wide",
+    "Solid Reactive Multi Wide",
+    "Solid Reactive Cross",
+    "Solid Reactive Multi Cross",
+    "Solid Reactive Nexus",
+    "Solid Reactive Multi Nexus",
+    "Splash",
+    "Multi Splash",
+    "Solid Splash",
+    "Solid Multi Splash",
+];
+
+fn stock_effects(names: &[&str]) -> Vec<(u16, String)> {
+    names
+        .iter()
+        .enumerate()
+        .map(|(id, name)| (id as u16, name.to_string()))
+        .collect()
+}
+
+/// Options of the dropdown bound to the effect value of `channel`, searched through
+/// a custom menu of a VIA v3 keyboard specification.
+/// An option is either a name, with its position as id, or a [name, id] pair.
+fn effects_from_custom_menu(menu: &Value, channel: u8) -> Option<Vec<(u16, String)>> {
+    match menu {
+        Value::Object(item) => {
+            let bound = item
+                .get("content")
+                .and_then(Value::as_array)
+                .is_some_and(|c| {
+                    c.len() >= 3
+                        && c[1].as_u64() == Some(channel as u64)
+                        && c[2].as_u64() == Some(VIA_LIGHTING_EFFECT as u64)
+                });
+            if bound && item.get("type").and_then(Value::as_str) == Some("dropdown") {
+                let mut effects = Vec::new();
+                for (pos, option) in item.get("options")?.as_array()?.iter().enumerate() {
+                    let (id, name) = match option {
+                        Value::String(name) => (pos as u64, name.as_str()),
+                        Value::Array(pair) => (pair.get(1)?.as_u64()?, pair.first()?.as_str()?),
+                        _ => return None,
+                    };
+                    effects.push((u16::try_from(id).ok()?, name.to_string()));
+                }
+                return Some(effects);
+            }
+            item.get("content")
+                .and_then(|content| effects_from_custom_menu(content, channel))
+        }
+        Value::Array(items) => items
+            .iter()
+            .find_map(|item| effects_from_custom_menu(item, channel)),
+        _ => None,
+    }
+}
+
+/// Lighting effects of `channel` as described by the menus of a VIA v3 keyboard
+/// specification, either a custom menu or a reference to one of VIA's stock menus.
+pub fn via_effects_from_meta(meta: &Value, channel: u8) -> Option<Vec<(u16, String)>> {
+    meta.get("menus")?
+        .as_array()?
+        .iter()
+        .find_map(|menu| match (menu.as_str(), channel) {
+            (Some("qmk_rgblight" | "qmk_backlight_rgblight"), VIA_CHANNEL_RGBLIGHT) => {
+                Some(stock_effects(&VIA_RGBLIGHT_EFFECTS))
+            }
+            (Some("qmk_rgb_matrix"), VIA_CHANNEL_RGB_MATRIX) => {
+                Some(stock_effects(&VIA_RGB_MATRIX_EFFECTS))
+            }
+            (Some(_), _) => None,
+            (None, _) => effects_from_custom_menu(menu, channel),
+        })
+}
 
 fn via_get_value(device: &HidDevice, channel: u8, value_id: u8) -> Result<Option<[u8; 2]>> {
     let data = send_recv(device, &[CMD_VIA_LIGHTING_GET_VALUE, channel, value_id])?;
@@ -185,29 +301,45 @@ impl RGBInfo {
     }
 
     pub fn dump_supported_effects(&self) {
-        match self.via_channel {
-            Some(VIA_CHANNEL_RGBLIGHT) => {
+        if self.via_channel.is_some() {
+            if self.via_effects.is_empty() {
+                println!(
+                    "supported_effects: unknown, VIA firmware doesn't report them and no keyboard specification describes them (0 = off, 1 = solid color, others are firmware specific)"
+                );
+                return;
+            }
+            if self.via_effects_from_spec {
+                println!("supported_effects (from keyboard specification):");
+            } else {
                 println!(
                     "supported_effects (VIA rgblight list, firmware may not include all of them):"
                 );
-                for (id, name) in VIA_RGBLIGHT_EFFECTS.iter().enumerate() {
-                    println!("{}) {}", id, name);
-                }
-                return;
             }
-            Some(_) => {
-                println!(
-                    "supported_effects: unknown, VIA firmware doesn't report them (0 = off, 1 = solid color, others are firmware specific)"
-                );
-                return;
+            for (id, name) in &self.via_effects {
+                println!("{}) {}", id, name);
             }
-            None => {}
+            return;
         }
         println!("supported_effects:");
         for effect in &self.effects {
             if let Ok(name) = RGBInfo::effect_name(*effect) {
                 println!("{}) {}", effect, name);
             };
+        }
+    }
+
+    /// Use the effect list of a VIA v3 keyboard specification, if it has one for our channel
+    pub fn load_via_effects(&mut self, meta: &Value) -> bool {
+        let Some(channel) = self.via_channel else {
+            return false;
+        };
+        match via_effects_from_meta(meta, channel) {
+            Some(effects) => {
+                self.via_effects = effects;
+                self.via_effects_from_spec = true;
+                true
+            }
+            None => false,
         }
     }
 
@@ -236,13 +368,11 @@ impl fmt::Display for RGBInfo {
             )?;
         }
         writeln!(f, "current settings:")?;
-        if let Some(channel) = self.via_channel {
+        if self.via_channel.is_some() {
             // VialRGB names don't apply to VIA effect ids
-            match VIA_RGBLIGHT_EFFECTS.get(self.effect as usize) {
-                Some(name) if channel == VIA_CHANNEL_RGBLIGHT => {
-                    writeln!(f, "\teffect: {} - {}", self.effect, name)?
-                }
-                _ => writeln!(f, "\teffect: {}", self.effect)?,
+            match self.via_effects.iter().find(|(id, _)| *id == self.effect) {
+                Some((_, name)) => writeln!(f, "\teffect: {} - {}", self.effect, name)?,
+                None => writeln!(f, "\teffect: {}", self.effect)?,
             }
         } else if let Ok(name) = RGBInfo::effect_name(self.effect) {
             writeln!(f, "\teffect: {} - {}", self.effect, name)?;
@@ -358,8 +488,17 @@ pub fn load_rgb_info(device: &HidDevice) -> Result<RGBInfo> {
         }
     }
 
+    // best guess until a keyboard specification says otherwise, rgb_matrix ids
+    // depend on the effects built into the firmware so there is no safe guess
+    let via_effects = match via_channel {
+        Some(VIA_CHANNEL_RGBLIGHT) => stock_effects(&VIA_RGBLIGHT_EFFECTS),
+        _ => Vec::new(),
+    };
+
     Ok(RGBInfo {
         via_channel,
+        via_effects,
+        via_effects_from_spec: false,
         version,
         max_brightness,
         effects,
@@ -509,4 +648,72 @@ pub fn set_leds_direct(device: &HidDevice, command: &str, max_brightness: u8) ->
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn names(effects: &[(u16, String)]) -> Vec<(u16, &str)> {
+        effects
+            .iter()
+            .map(|(id, name)| (*id, name.as_str()))
+            .collect()
+    }
+
+    #[test]
+    fn custom_menu_with_plain_names_uses_position_as_id() {
+        let meta = json!({"menus": [{"label": "Lighting", "content": [{"label": "Underglow", "content": [
+            {"label": "Brightness", "type": "range", "options": [0, 255], "content": ["id_qmk_rgblight_brightness", 2, 1]},
+            {"label": "Effect", "type": "dropdown", "content": ["id_qmk_rgblight_effect", 2, 2],
+             "options": ["All Off", "Solid Color", "Breathing 1"]}
+        ]}]}]});
+        let effects = via_effects_from_meta(&meta, VIA_CHANNEL_RGBLIGHT).unwrap();
+        assert_eq!(
+            names(&effects),
+            [(0, "All Off"), (1, "Solid Color"), (2, "Breathing 1")]
+        );
+    }
+
+    #[test]
+    fn custom_menu_with_pairs_uses_given_id() {
+        let meta = json!({"menus": [{"label": "Lighting", "content": [{"label": "Backlight", "content": [
+            {"label": "Effect", "type": "dropdown", "content": ["id_qmk_rgb_matrix_effect", 3, 2],
+             "options": [["All Off", 0], ["Solid Color", 1], ["Cycle All", 13]]}
+        ]}]}]});
+        let effects = via_effects_from_meta(&meta, VIA_CHANNEL_RGB_MATRIX).unwrap();
+        assert_eq!(
+            names(&effects),
+            [(0, "All Off"), (1, "Solid Color"), (13, "Cycle All")]
+        );
+    }
+
+    #[test]
+    fn dropdown_of_another_channel_or_value_is_ignored() {
+        let meta = json!({"menus": [{"label": "Lighting", "content": [
+            {"label": "Effect", "type": "dropdown", "content": ["id_qmk_rgb_matrix_effect", 3, 2], "options": ["All Off"]},
+            {"label": "Mode", "type": "dropdown", "content": ["id_custom_mode", 2, 7], "options": ["A", "B"]}
+        ]}]});
+        assert!(via_effects_from_meta(&meta, VIA_CHANNEL_RGBLIGHT).is_none());
+    }
+
+    #[test]
+    fn stock_menu_reference_gives_stock_list() {
+        let meta = json!({"menus": ["qmk_backlight_rgblight"]});
+        let effects = via_effects_from_meta(&meta, VIA_CHANNEL_RGBLIGHT).unwrap();
+        assert_eq!(effects.len(), 43);
+        assert_eq!(names(&effects)[42], (42, "Twinkle 6"));
+        assert!(via_effects_from_meta(&meta, VIA_CHANNEL_RGB_MATRIX).is_none());
+
+        let meta = json!({"menus": ["qmk_rgb_matrix"]});
+        let effects = via_effects_from_meta(&meta, VIA_CHANNEL_RGB_MATRIX).unwrap();
+        assert_eq!(names(&effects)[44], (44, "Solid Multi Splash"));
+    }
+
+    #[test]
+    fn specification_without_menus_has_no_effects() {
+        let meta = json!({"name": "old", "matrix": {"rows": 5, "cols": 15}});
+        assert!(via_effects_from_meta(&meta, VIA_CHANNEL_RGBLIGHT).is_none());
+    }
 }

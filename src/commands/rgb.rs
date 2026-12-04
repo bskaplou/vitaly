@@ -1,3 +1,4 @@
+use crate::common;
 use crate::protocol;
 use anyhow::Result;
 use argh::FromArgs;
@@ -35,6 +36,10 @@ pub struct CommandRgb {
     #[argh(switch, short = 'l')]
     pub list: bool,
 
+    /// meta file with effect names (to use instead of the published keyboard specification, via-only keyboards)
+    #[argh(option, short = 'm')]
+    pub meta: Option<String>,
+
     /// direct led control, NB works only if effect = 1, example value 0-5=#ffffff;6=#0000ff
     #[argh(option, short = 'd')]
     pub direct: Option<String>,
@@ -66,6 +71,20 @@ pub fn run(api: &HidApi, device: &DeviceInfo, cmd: &CommandRgb) -> Result<()> {
             rgb_info.color_v = b;
         }
         update = true;
+    }
+    if rgb_info.via_channel.is_some() && (cmd.list || cmd.info) {
+        // VIA firmware can't report its effects, the keyboard specification lists them
+        let capabilities = protocol::scan_capabilities(&dev)?;
+        match common::load_meta(&dev, &capabilities, &cmd.meta) {
+            Ok(meta) => {
+                if !rgb_info.load_via_effects(&meta) {
+                    eprintln!("keyboard specification doesn't describe lighting effects");
+                }
+            }
+            // an explicitly requested file must load, the published one is best effort
+            Err(e) if cmd.meta.is_some() => return Err(e),
+            Err(e) => eprintln!("no keyboard specification for effect names: {}", e),
+        }
     }
     if cmd.list {
         rgb_info.dump_supported_effects();
