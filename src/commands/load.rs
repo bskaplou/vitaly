@@ -114,11 +114,12 @@ pub fn run(
 
         protocol::set_layout_options(&dev, layout_state)?;
 
-        if capabilities.vial_version >= protocol::VIAL_PROTOCOL_QMK_SETTINGS {
-            let qmk_settings = protocol::load_qmk_settings_from_json(
-                root.get("settings")
-                    .ok_or(anyhow!("settings are not defined"))?,
-            )?;
+        // `save` omits "settings" when the firmware has no QMK Settings
+        // (QMK_SETTINGS = no), so a missing section is not an error.
+        if capabilities.vial_version >= protocol::VIAL_PROTOCOL_QMK_SETTINGS
+            && let Some(settings) = root.get("settings")
+        {
+            let qmk_settings = protocol::load_qmk_settings_from_json(settings)?;
             for (key, value) in qmk_settings.iter() {
                 protocol::set_qmk_value(&dev, *key, value.get())?;
             }
@@ -240,11 +241,10 @@ pub fn run(
             println!();
         }
 
-        if capabilities.vial_version >= protocol::VIAL_PROTOCOL_QMK_SETTINGS {
-            let qmk_settings = protocol::load_qmk_settings_from_json(
-                root.get("settings")
-                    .ok_or(anyhow!("settings are not defined"))?,
-            )?;
+        if capabilities.vial_version >= protocol::VIAL_PROTOCOL_QMK_SETTINGS
+            && let Some(settings) = root.get("settings")
+        {
+            let qmk_settings = protocol::load_qmk_settings_from_json(settings)?;
             let settings_defs = protocol::load_qmk_definitions()?;
             println!("Settings:");
             for group in settings_defs["tabs"]
