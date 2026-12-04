@@ -58,7 +58,8 @@ impl KeyOverride {
 
         let mut trigger = 0u16;
         let mut replacement = 0u16;
-        let mut layers = 0u16;
+        // None until a `layers` key is seen; defaults to all layers, like Vial.
+        let mut layers: Option<u16> = None;
         let mut trigger_mods = 0u8;
         let mut negative_mod_mask = 0u8;
         let mut suppressed_mods = 0u8;
@@ -83,10 +84,12 @@ impl KeyOverride {
                         replacement = keycodes::name_to_qid(right, vial_version)?
                     }
                     "layers" | "l" => {
+                        let mut mask = 0u16;
                         for l in right.split("|") {
                             let layer: u8 = l.parse()?;
-                            layers |= 1 << layer;
+                            mask |= 1 << layer;
                         }
+                        layers = Some(mask);
                     }
                     "trigger_mods" | "tm" | "m" => trigger_mods = keycodes::name_to_bitmod(right)?,
                     "negative_mod_mask" | "nmm" | "n" => {
@@ -147,7 +150,7 @@ impl KeyOverride {
             index,
             trigger,
             replacement,
-            layers,
+            layers: layers.unwrap_or(u16::MAX),
             trigger_mods,
             negative_mod_mask,
             suppressed_mods,
@@ -454,6 +457,12 @@ pub fn key_overrides_to_json(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn test_from_string_default_layers() {
+        let ko = KeyOverride::from_string(0, "trigger=KC_1; replacement=KC_2", 6).unwrap();
+        assert_eq!(ko.layers, u16::MAX);
+    }
 
     #[test]
     fn test_positive() {
